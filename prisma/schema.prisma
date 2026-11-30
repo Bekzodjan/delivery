@@ -1,0 +1,264 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum GlobalRole {
+  SUPER_ADMIN // Platform owner / tech administrator
+  COURIER     // Platform-wide delivery courier
+  USER        // Standard user (can be customer and/or restaurant staff)
+}
+
+enum RestaurantRole {
+  OWNER
+  MANAGER
+  STAFF
+  CASHIER
+  COURIER // In-house restaurant delivery staff
+}
+
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  PREPARING
+  ON_THE_WAY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CARD
+  PAYME
+  CLICK
+  CASH
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
+// ---------------------------------------------------------
+// 1. AUTHENTICATION & IDENTITY
+// ---------------------------------------------------------
+
+model User {
+  id           String      @id @default(uuid())
+  // Secure unique identity credentials (never exposed to other callers)
+  phone        String?     @unique
+  email        String?     @unique
+  passwordHash String?
+  globalRole   GlobalRole  @default(USER)
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  // A single authenticated User account can create and manage multiple CustomerProfiles
+  // (e.g. "Aziza Home", "Aziza Office", "Grandmother House")
+  customerProfiles CustomerProfile[]
+
+  // Restaurant memberships (staff / owner / in-house courier roles)
+  memberships RestaurantMembership[]
+
+  // Orders assigned to this user as a courier
+  courierOrders Order[] @relation("CourierOrders")
+
+  @@index([globalRole, isActive])
+}
+
+// ---------------------------------------------------------
+// 2. CUSTOMER PROFILES (Multi-Profile / Shared Phone Support)
+// ---------------------------------------------------------
+
+model CustomerProfile {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Contact phone on the order/profile is NOT globally unique!
+  // Multiple profiles (and orders) across different family members can share the same contact number.
+  fullName     String
+  contactPhone String
+  address      String?
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  orders Order[] @relation("CustomerProfileOrders")
+
+  @@index([userId])
+  @@index([contactPhone])
+}
+
+// ---------------------------------------------------------
+// 3. RESTAURANT & MULTI-TENANT MEMBERSHIP
+// ---------------------------------------------------------
+
+model Restaurant {
+  id           String   @id @default(uuid())
+  slug         String   @unique
+  name         String
+  cuisine      String
+  rating       Float    @default(5.0)
+  deliveryTime String
+  deliveryFee  Int      @default(10000)
+  minOrder     Int      @default(30000)
+  tag          String?
+  badge        String?
+  image        String
+  address      String
+  phone        String?
+  isActive     Boolean  @default(true)
+  isDeleted    Boolean  @default(false) // Soft delete for restaurant
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships RestaurantMembership[]
+  categories  MenuCategory[]
+  products    Product[]
+  orders      Order[]
+
+  @@index([isActive, isDeleted])
+}
+
+model RestaurantMembership {
+  id           String         @id @default(uuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId String
+  restaurant   Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  role         RestaurantRole @default(STAFF)
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([userId, restaurantId])
+  @@index([restaurantId, role, isActive])
+  @@index([userId, isActive])
+}
+
+// ---------------------------------------------------------
+// 4. MENU & PRODUCTS (Multi-tenant isolated & Soft-delete ready)
+// ---------------------------------------------------------
+
+model MenuCategory {
+  id           String   @id @default(uuid())
+  slug         String
+  name         String
+  image        String?
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  isDeleted    Boolean  @default(false) // Safe soft delete
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([id, restaurantId])
+  @@unique([restaurantId, slug])
+  @@index([restaurantId, isActive, isDeleted])
+}
+
+model Product {
+  id           String   @id @default(uuid())
+  name         String
+  description  String
+  price        Int
+  oldPrice     Int?
+  rating       Float    @default(5.0)
+  badge        String?
+  image        String
+  isAvailable  Boolean  @default(true)
+  featured     Boolean  @default(false)
+  isDeleted    Boolean  @default(false) // Safe soft-delete: never hard delete products in order history!
+
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  categoryId String
+  category   MenuCategory @relation(fields: [categoryId, restaurantId], references: [id, restaurantId], onDelete: Restrict)
+
+  orderItems OrderItem[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  // Composite unique constraint: enables compound FK validation for OrderItem
+  @@unique([id, restaurantId])
+  @@index([restaurantId, isAvailable, isDeleted])
+  @@index([restaurantId, categoryId, isAvailable])
+  @@index([categoryId, restaurantId])
+  @@index([featured, isAvailable])
+}
+
+// ---------------------------------------------------------
+// 5. ORDERS & STRICT RESTAURANT ISOLATION
+// ---------------------------------------------------------
+
+model Order {
+  id              String        @id @default(uuid())
+  orderNumber     String        @unique
+  status          OrderStatus   @default(PENDING)
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus @default(UNPAID)
+
+  customerName    String
+  phoneNumber     String
+  deliveryAddress String
+  noCallDelivery  Boolean       @default(false)
+  notes           String?
+
+  subtotal        Int
+  deliveryFee     Int
+  discountAmount  Int           @default(0)
+  totalPrice      Int
+
+  restaurantId    String
+  restaurant      Restaurant    @relation(fields: [restaurantId], references: [id])
+
+  // Optional link to CustomerProfile
+  customerProfileId String?
+  customerProfile   CustomerProfile? @relation("CustomerProfileOrders", fields: [customerProfileId], references: [id], onDelete: SetNull)
+
+  // Optional assigned courier (User with GlobalRole=COURIER or RestaurantMembership.role=COURIER)
+  courierId       String?
+  courier         User?         @relation("CourierOrders", fields: [courierId], references: [id], onDelete: SetNull)
+
+  items           OrderItem[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  // Composite unique constraint: enables compound FK validation for OrderItem
+  @@unique([id, restaurantId])
+  @@index([restaurantId, status, createdAt])
+  @@index([restaurantId, createdAt])
+  @@index([phoneNumber, createdAt])
+  @@index([courierId, status])
+}
+
+model OrderItem {
+  id            String  @id @default(uuid())
+  orderId       String
+  restaurantId  String  // Denormalized restaurant ID matching Order
+  productId     String
+
+  // Compound Foreign Key #1: Guarantees (orderId, restaurantId) belongs to Order
+  order         Order   @relation(fields: [orderId, restaurantId], references: [id, restaurantId], onDelete: Cascade)
+
+  // Compound Foreign Key #2: Guarantees (productId, restaurantId) belongs to Product of the SAME restaurant!
+  // Database-level isolation: Physically impossible for an item to come from another restaurant!
+  product       Product @relation(fields: [productId, restaurantId], references: [id, restaurantId], onDelete: Restrict)
+
+  nameSnapshot  String
+  priceSnapshot Int
+  quantity      Int
+  totalPrice    Int
+
+  @@index([orderId])
+  @@index([productId, restaurantId])
+}
