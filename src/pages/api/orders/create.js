@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { prisma } from '../../../lib/prisma';
 import { getSessionUser } from '../../../lib/auth';
 
@@ -141,6 +142,14 @@ export default async function handler(req, res) {
 
       const orderNumber = '#FD-' + Math.floor(10000 + Math.random() * 90000);
 
+      // Generate cryptographically secure guest token if unauthenticated
+      let rawGuestToken = null;
+      let guestTokenHash = null;
+      if (!customerProfileId) {
+        rawGuestToken = crypto.randomBytes(32).toString('hex');
+        guestTokenHash = crypto.createHash('sha256').update(rawGuestToken).digest('hex');
+      }
+
       // 5. Create Order & OrderItems atomically
       const newOrder = await tx.order.create({
         data: {
@@ -157,6 +166,7 @@ export default async function handler(req, res) {
           totalPrice: finalTotalPrice,
           restaurantId: targetRestaurantId,
           customerProfileId,
+          guestTokenHash,
           items: {
             create: orderItemsData,
           },
@@ -167,12 +177,13 @@ export default async function handler(req, res) {
         },
       });
 
-      return newOrder;
+      return { order: newOrder, guestAccessToken: rawGuestToken };
     });
 
     return res.status(201).json({
       success: true,
-      data: createdOrder,
+      data: createdOrder.order,
+      guestAccessToken: createdOrder.guestAccessToken,
       message: 'Buyurtmangiz muvaffaqiyatli qabul qilindi!',
     });
   } catch (err) {

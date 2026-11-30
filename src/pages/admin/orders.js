@@ -167,8 +167,8 @@ export default function AdminOrdersPage() {
                 <tr key={ord.id} className="hover:bg-gray-50 transition-colors">
                   <td className="py-4 px-4 font-semibold">{ord.orderNumber}</td>
                   <td className="py-4 px-4">
-                    <div>{ord.customerProfile?.fullName || 'Mehmon'}</div>
-                    <div className="text-[#65746b] text-[11px]">{ord.customerProfile?.contactPhone || '—'}</div>
+                    <div>{ord.customerProfile?.fullName || ord.customerName || 'Mijoz'}</div>
+                    <div className="text-[#65746b] text-[11px]">{ord.customerProfile?.contactPhone || ord.phoneNumber || '—'}</div>
                   </td>
                   <td className="py-4 px-4">{ord.restaurant?.name || '—'}</td>
                   <td className="py-4 px-4 font-medium">{formatPrice(ord.totalPrice)} so‘m</td>

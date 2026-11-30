@@ -91,6 +91,22 @@ async function handler(req, res) {
       return res.status(400).json({ error: 'Buyurtma ID va yangi holat kiritilishi shart.' });
     }
 
+    // Allowed status lifecycle transitions
+    // PENDING -> ACCEPTED or CANCELLED
+    // ACCEPTED -> PREPARING or CANCELLED
+    // PREPARING -> ON_THE_WAY or CANCELLED
+    // ON_THE_WAY -> DELIVERED or CANCELLED
+    // DELIVERED -> Terminal state (no transitions allowed)
+    // CANCELLED -> Terminal state (no transitions allowed)
+    const VALID_TRANSITIONS = {
+      PENDING: ['ACCEPTED', 'CANCELLED'],
+      ACCEPTED: ['PREPARING', 'CANCELLED'],
+      PREPARING: ['ON_THE_WAY', 'CANCELLED'],
+      ON_THE_WAY: ['DELIVERED', 'CANCELLED'],
+      DELIVERED: [],
+      CANCELLED: [],
+    };
+
     try {
       const existingOrder = await prisma.order.findUnique({
         where: { id: orderId },
@@ -102,6 +118,18 @@ async function handler(req, res) {
 
       if (!isSuperAdmin && !restaurantIds.includes(existingOrder.restaurantId)) {
         return res.status(403).json({ error: 'Bu buyurtmani o‘zgartirish huquqi yo‘q.' });
+      }
+
+      // If status is identical, no-op
+      if (existingOrder.status === status) {
+        return res.status(200).json({ success: true, order: existingOrder });
+      }
+
+      const allowedNext = VALID_TRANSITIONS[existingOrder.status] || [];
+      if (!allowedNext.includes(status)) {
+        return res.status(400).json({
+          error: `Noto‘g‘ri holat o‘tishi: '${existingOrder.status}' holatidan '${status}' holatiga o‘tkazib bo‘lmaydi.`,
+        });
       }
 
       const updated = await prisma.order.update({

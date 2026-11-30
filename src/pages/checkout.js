@@ -14,6 +14,7 @@ export default function CheckoutPage() {
     deliveryFee,
     discountAmount,
     totalPrice,
+    promoCode,
     clearCart,
     isLoaded,
   } = useCart();
@@ -91,8 +92,15 @@ export default function CheckoutPage() {
     setIsSubmitting(false);
 
     if (result.success) {
-      setOrderSuccess(result.data);
+      if (result.guestAccessToken && typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem(`foodly_guest_token_${result.data.id}`, result.guestAccessToken);
+        } catch (e) {
+          console.warn('Could not store guest token in sessionStorage', e);
+        }
+      }
       clearCart();
+      router.push(`/orders/${result.data.id}`);
     } else {
       alert(result.error || 'Xatolik yuz berdi');
     }

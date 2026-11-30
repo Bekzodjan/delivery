@@ -31,6 +31,7 @@ export const orderService = {
       return {
         success: true,
         data: json.data,
+        guestAccessToken: json.guestAccessToken || null,
         message: json.message || 'Buyurtmangiz muvaffaqiyatli qabul qilindi!',
       };
     } catch (error) {
@@ -42,16 +43,27 @@ export const orderService = {
     }
   },
 
-  async getOrderById(id) {
+  async getOrderById(id, guestToken = null) {
     try {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      if (typeof window !== 'undefined') {
-        const pastOrders = JSON.parse(localStorage.getItem('foodly_orders') || '[]');
-        const found = pastOrders.find((o) => o.id === id);
-        if (found) return { success: true, data: found };
+      const headers = {};
+      const token = guestToken || (typeof window !== 'undefined' ? sessionStorage.getItem(`foodly_guest_token_${id}`) : null);
+      if (token) {
+        headers['x-guest-token'] = token;
       }
-      return { success: false, error: 'Buyurtma topilmadi' };
+
+      const res = await fetch(`/api/orders/${id}`, {
+        method: 'GET',
+        headers,
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || 'Buyurtmani yuklab bo‘lmadi');
+      }
+
+      return { success: true, data: json.order || json.data };
     } catch (error) {
+      console.error('[orderService] Error fetching order:', error.message);
       return { success: false, error: error.message };
     }
   },
