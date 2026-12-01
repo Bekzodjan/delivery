@@ -1,10 +1,19 @@
 import { prisma } from '../../../lib/prisma';
 import { verifyPassword, setSessionCookie, normalizePhone } from '../../../lib/auth';
+import { applyRateLimit } from '../../../lib/rateLimit';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Faqat POST so‘rovi qabul qilinadi.' });
   }
+
+  const rateLimit = await applyRateLimit(req, res, {
+    name: 'auth-sign-in',
+    limit: 15,
+    windowMs: 15 * 60 * 1000,
+    message: 'Juda ko‘p kirish urinishlari amalga oshirildi. Iltimos, 15 daqiqadan so‘ng qayta urinib ko‘ring.',
+  });
+  if (!rateLimit.allowed) return;
 
   try {
     const { login, password } = req.body;

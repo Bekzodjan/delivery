@@ -27,7 +27,7 @@ export default function CheckoutPage() {
     building: '15-uy',
     apartment: '24',
     landmark: 'Minor metrosi',
-    paymentMethod: 'card', // card, payme, click, cash
+    paymentMethod: 'cash', // MVP: Cash on Delivery only; online methods coming soon
     noCallDelivery: true,
     orderNotes: '',
   });
@@ -72,7 +72,7 @@ export default function CheckoutPage() {
       customerName: formData.name,
       phoneNumber: formData.phone,
       address: `${formData.street}, ${formData.building}, ${formData.apartment} (${formData.landmark})`,
-      paymentMethod: formData.paymentMethod,
+      paymentMethod: 'cash',
       noCallDelivery: formData.noCallDelivery,
       notes: formData.orderNotes,
       items: items.map((i) => ({
@@ -342,40 +342,55 @@ export default function CheckoutPage() {
               {/* Payment Methods Options */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  { id: 'card', title: 'Bank kartasi', desc: 'Uzcard / Humo' },
-                  { id: 'payme', title: 'Payme', desc: 'Ilova orqali' },
-                  { id: 'click', title: 'Click', desc: 'Ilova orqali' },
-                  { id: 'cash', title: 'Naqd pul', desc: 'Kuryerga' },
+                  { id: 'cash', title: 'Naqd pul', desc: 'Kuryerga', available: true },
+                  { id: 'payme', title: 'Payme', desc: 'Tez kunda', available: false },
+                  { id: 'click', title: 'Click', desc: 'Tez kunda', available: false },
+                  { id: 'card', title: 'Bank kartasi', desc: 'Tez kunda', available: false },
                 ].map((pm) => {
-                  const isChecked = formData.paymentMethod === pm.id;
+                  const isChecked = pm.available && formData.paymentMethod === pm.id;
                   return (
                     <button
                       type="button"
                       key={pm.id}
-                      onClick={() => setFormData({ ...formData, paymentMethod: pm.id })}
-                      className={`p-3.5 rounded-[12px] border text-left transition active:scale-95 ${
-                        isChecked
-                          ? 'border-[#f35c2b] bg-[#fff9f4]'
-                          : 'border-[#e9ede9] bg-white hover:bg-[#f7f8f5]'
+                      disabled={!pm.available}
+                      aria-disabled={!pm.available}
+                      onClick={() => {
+                        if (pm.available) {
+                          setFormData({ ...formData, paymentMethod: pm.id });
+                        }
+                      }}
+                      className={`p-3.5 rounded-[12px] border text-left transition ${
+                        !pm.available
+                          ? 'border-[#e9ede9] bg-[#f7f8f5] opacity-60 cursor-not-allowed'
+                          : isChecked
+                          ? 'border-[#f35c2b] bg-[#fff9f4] active:scale-95'
+                          : 'border-[#e9ede9] bg-white hover:bg-[#f7f8f5] active:scale-95'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <span
-                          className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                            isChecked
-                              ? 'border-[#f35c2b] bg-[#f35c2b]'
-                              : 'border-[#748079]'
-                          }`}
-                        >
-                          {isChecked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                        </span>
-                        <span
-                          className={`text-[13px] font-semibold ${
-                            isChecked ? 'text-[#f35c2b]' : 'text-[#202d28]'
-                          }`}
-                        >
-                          {pm.title}
-                        </span>
+                      <div className="flex items-center justify-between gap-1.5 mb-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                              isChecked
+                                ? 'border-[#f35c2b] bg-[#f35c2b]'
+                                : 'border-[#748079]'
+                            }`}
+                          >
+                            {isChecked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                          </span>
+                          <span
+                            className={`text-[13px] font-semibold ${
+                              isChecked ? 'text-[#f35c2b]' : 'text-[#202d28]'
+                            }`}
+                          >
+                            {pm.title}
+                          </span>
+                        </div>
+                        {!pm.available && (
+                          <span className="text-[10px] font-semibold text-[#748079] bg-[#e9ede9] px-1.5 py-0.5 rounded">
+                            Tez kunda
+                          </span>
+                        )}
                       </div>
                       <span className="text-[11px] text-[#748079] block pl-5">
                         {pm.desc}

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { prisma } from '../../../lib/prisma';
 import { getSessionUser } from '../../../lib/auth';
+import { applyRateLimit } from '../../../lib/rateLimit';
 
 /**
  * Server-side order creation with atomic promo validation, database transaction,
@@ -10,6 +11,14 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Faqat POST so‘rovi qabul qilinadi.' });
   }
+
+  const rateLimit = await applyRateLimit(req, res, {
+    name: 'orders-create',
+    limit: 20,
+    windowMs: 10 * 60 * 1000,
+    message: 'Juda ko‘p buyurtma so‘rovlari yuborildi. Iltimos, birozdan so‘ng qayta urinib ko‘ring.',
+  });
+  if (!rateLimit.allowed) return;
 
   try {
     const {
@@ -34,20 +43,19 @@ export default async function handler(req, res) {
     const sessionUser = await getSessionUser(req);
     const cleanPhone = phoneNumber.trim();
 
-    // Map payment method to Prisma Enum
-    const validPaymentMethods = {
-      card: 'CARD',
-      payme: 'PAYME',
-      click: 'CLICK',
-      cash: 'CASH',
-      CARD: 'CARD',
-      PAYME: 'PAYME',
-      CLICK: 'CLICK',
-      CASH: 'CASH',
-    };
-    const paymentEnum = validPaymentMethods[paymentMethod] || 'CARD';
+    // MVP Payment Safety: Strictly allow only Cash on Delivery (CASH).
+    // Reject unintegrated online payment methods (card, payme, click) on the backend
+    // and always enforce paymentStatus = UNPAID until verified payment confirmation exists.
+    const normalizedPaymentMethod =
+      typeof paymentMethod === 'string' ? paymentMethod.trim().toUpperCase() : '';
+    if (normalizedPaymentMethod !== 'CASH') {
+      return res.status(400).json({
+        error: 'Hozirda faqat naqd pul (kuryerga to‘lov) usuli mavjud. Onlayn to‘lov usullari tez kunda ishga tushadi.',
+      });
+    }
+    const paymentEnum = 'CASH';
 
-    // Execute within Prisma interactive transaction with row lock
+    // Execute within Prisma interactive transaction with generous timeout for serverless / pooled Neon
     const createdOrder = await prisma.$transaction(async (tx) => {
       // 1. Fetch real products from DB to ensure prices and restaurants are genuine
       const productIds = items.map((i) => i.id);
@@ -160,6 +168,7 @@ export default async function handler(req, res) {
           noCallDelivery: Boolean(noCallDelivery),
           notes: notes ? notes.trim() : null,
           paymentMethod: paymentEnum,
+          paymentStatus: 'UNPAID',
           subtotal: calculatedSubtotal,
           deliveryFee,
           discountAmount: appliedDiscount,
@@ -178,6 +187,9 @@ export default async function handler(req, res) {
       });
 
       return { order: newOrder, guestAccessToken: rawGuestToken };
+    }, {
+      maxWait: 10000, // 10s max wait for connection from Neon pooler
+      timeout: 15000, // 15s execution timeout
     });
 
     return res.status(201).json({

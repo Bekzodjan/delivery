@@ -1,11 +1,47 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import * as cookie from 'cookie';
-import { prisma } from './prisma';
+import { prisma } from './prisma.js';
 
 const SESSION_COOKIE_NAME = 'foodly_session';
-const SESSION_SECRET = process.env.SESSION_SECRET || 'foodly_super_secure_session_secret_2026_dev';
+const DEV_FALLBACK_SESSION_SECRET = 'foodly_super_secure_session_secret_2026_dev';
+const MIN_PRODUCTION_SECRET_LENGTH = 32;
 const SESSION_MAX_AGE = 30 * 24 * 60 * 60; // 30 days in seconds
+
+/**
+ * Resolve and validate the session signing secret.
+ * - In production: SESSION_SECRET MUST be explicitly configured, >= 32 chars,
+ *   and must not match the development fallback secret. Throws a clear
+ *   configuration error without ever logging or exposing secret values.
+ * - In development/test: uses SESSION_SECRET if provided, otherwise falls back
+ *   to a development-only secret so local workflows continue undisturbed.
+ */
+export function getSessionSecret() {
+  const rawSecret = typeof process.env.SESSION_SECRET === 'string'
+    ? process.env.SESSION_SECRET.trim()
+    : '';
+
+  if (process.env.NODE_ENV === 'production') {
+    if (!rawSecret) {
+      throw new Error(
+        'Server configuration error: SESSION_SECRET environment variable is required in production.'
+      );
+    }
+    if (rawSecret.length < MIN_PRODUCTION_SECRET_LENGTH) {
+      throw new Error(
+        `Server configuration error: SESSION_SECRET must be at least ${MIN_PRODUCTION_SECRET_LENGTH} characters in production.`
+      );
+    }
+    if (rawSecret === DEV_FALLBACK_SESSION_SECRET) {
+      throw new Error(
+        'Server configuration error: SESSION_SECRET must not use the development fallback value in production.'
+      );
+    }
+    return rawSecret;
+  }
+
+  return rawSecret || DEV_FALLBACK_SESSION_SECRET;
+}
 
 function serializeCookie(name, value, options = {}) {
   if (typeof cookie.serialize === 'function') {
@@ -76,9 +112,10 @@ export async function verifyPassword(plainPassword, passwordHash) {
  * Sign session payload: "payloadBase64.signature"
  */
 export function signSession(payload) {
+  const secret = getSessionSecret();
   const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signature = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', secret)
     .update(data)
     .digest('base64url');
   return `${data}.${signature}`;
@@ -92,8 +129,9 @@ export function verifySessionToken(token) {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [data, signature] = parts;
+  const secret = getSessionSecret();
   const expectedSignature = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', secret)
     .update(data)
     .digest('base64url');
 
@@ -156,7 +194,13 @@ export async function getSessionUser(req) {
   const token = cookies[SESSION_COOKIE_NAME];
   if (!token) return null;
 
-  const session = verifySessionToken(token);
+  let session;
+  try {
+    session = verifySessionToken(token);
+  } catch (err) {
+    console.error('[Auth] Session verification failed due to server configuration:', err.message);
+    return null;
+  }
   if (!session || !session.userId) return null;
 
   try {
@@ -217,6 +261,25 @@ export function requireAdminOrStaff(handler) {
 
     if (!isSuperAdmin && !isStaff) {
       return res.status(403).json({ error: 'Boshqaruv paneliga kirish huquqi yo‘q.' });
+    }
+
+    req.user = user;
+    return handler(req, res);
+  };
+}
+
+/**
+ * Higher-order API middleware requiring authenticated SUPER_ADMIN role
+ */
+export function requireSuperAdmin(handler) {
+  return async (req, res) => {
+    const user = await getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Avtorizatsiyadan o‘tish talab etiladi.' });
+    }
+
+    if (user.globalRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Ushbu amal faqat Super Admin uchun ruxsat etilgan.' });
     }
 
     req.user = user;

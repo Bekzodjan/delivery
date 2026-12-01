@@ -13,6 +13,8 @@ function signSession(payload) {
   return `${data}.${signature}`;
 }
 
+const createdOrderIds = [];
+
 async function runTests() {
   console.log('--- Starting Order Lifecycle & Tracking Automated Verification ---');
 
@@ -66,6 +68,7 @@ async function runTests() {
   }
 
   const createdOrder = createJson.data;
+  createdOrderIds.push(createdOrder.id);
   const rawGuestToken = createJson.guestAccessToken;
   console.log(`Created Order ID: ${createdOrder.id}`);
   console.log(`Order Number: ${createdOrder.orderNumber}`);
@@ -260,7 +263,7 @@ async function runTests() {
         customerName: customerUser.customerProfiles[0]?.fullName || 'Auth User',
         phoneNumber: customerUser.phone,
         address: 'Navoiy ko‘chasi, 12-uy',
-        paymentMethod: 'card',
+        paymentMethod: 'cash',
         items: [{ id: product.id, name: product.name, price: product.price, quantity: 1 }],
         subtotal: product.price,
         deliveryFee: 10000,
@@ -270,6 +273,7 @@ async function runTests() {
     });
     const custOrderJson = await custOrderRes.json();
     const custOrderId = custOrderJson.data.id;
+    createdOrderIds.push(custOrderId);
 
     // Customer A can view
     const ownRes = await fetch(`http://localhost:3000/api/orders/${custOrderId}`, {
@@ -295,5 +299,12 @@ runTests()
     process.exit(1);
   })
   .finally(async () => {
+    // Clean up ONLY the orders created during this test run (never touch pre-existing orders)
+    for (const orderId of createdOrderIds) {
+      await prisma.order.delete({ where: { id: orderId } }).catch(() => {});
+    }
+    if (createdOrderIds.length > 0) {
+      console.log(`Cleaned up ${createdOrderIds.length} test order(s) created during this run.`);
+    }
     await prisma.$disconnect();
   });

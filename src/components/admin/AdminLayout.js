@@ -80,9 +80,16 @@ export default function AdminLayout({ activePage, children }) {
               >
                 Taomlar
               </Link>
-              <div className="flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-medium text-[#202d28] hover:bg-gray-50 cursor-pointer">
+              <Link
+                href="/admin/restaurants"
+                className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
+                  activePage === 'restaurants'
+                    ? 'bg-[#fff4e8] text-[#f35c2b]'
+                    : 'text-[#202d28] hover:bg-gray-50'
+                }`}
+              >
                 Restoranlar
-              </div>
+              </Link>
               <div className="flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-medium text-[#202d28] hover:bg-gray-50 cursor-pointer">
                 Mijozlar
               </div>
