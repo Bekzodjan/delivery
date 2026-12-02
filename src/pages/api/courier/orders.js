@@ -1,8 +1,9 @@
 import { prisma } from '../../../lib/prisma';
 import { requireCourier } from '../../../lib/auth';
-import { notifyOrderStatusChange } from '../../../lib/telegram';
+import { notifyOrderStatusChange, notifyCourierAssigned } from '../../../lib/telegram';
 
 const COURIER_ALLOWED_TRANSITIONS = {
+  PENDING: ['ON_THE_WAY'],
   ACCEPTED: ['ON_THE_WAY'],
   PREPARING: ['ON_THE_WAY'],
   ON_THE_WAY: ['DELIVERED'],
@@ -11,23 +12,42 @@ const COURIER_ALLOWED_TRANSITIONS = {
 async function handler(req, res) {
   const user = req.user;
   const isSuperAdmin = user.globalRole === 'SUPER_ADMIN';
+  const isPlatformCourier = user.globalRole === 'COURIER';
+  const courierRestaurantIds = (user.memberships || [])
+    .filter((m) => m.isActive && m.role === 'COURIER')
+    .map((m) => m.restaurantId);
+
+  const availableBaseWhere = {
+    courierId: null,
+    status: { in: ['PENDING', 'ACCEPTED', 'PREPARING'] },
+    ...(!isSuperAdmin && !isPlatformCourier
+      ? { restaurantId: { in: courierRestaurantIds } }
+      : {}),
+  };
 
   if (req.method === 'GET') {
-    const { status } = req.query;
+    const { status = 'ACTIVE' } = req.query;
 
-    const baseWhere = isSuperAdmin
+    const assignedBaseWhere = isSuperAdmin
       ? { courierId: { not: null } }
       : { courierId: user.id };
 
-    const where = { ...baseWhere };
-    if (status === 'ACTIVE') {
-      where.status = { in: ['ACCEPTED', 'PREPARING', 'ON_THE_WAY'] };
+    let where;
+    if (status === 'AVAILABLE') {
+      where = availableBaseWhere;
+    } else if (status === 'ACTIVE') {
+      where = {
+        ...assignedBaseWhere,
+        status: { in: ['PENDING', 'ACCEPTED', 'PREPARING', 'ON_THE_WAY'] },
+      };
     } else if (status === 'DELIVERED') {
-      where.status = 'DELIVERED';
+      where = { ...assignedBaseWhere, status: 'DELIVERED' };
+    } else {
+      where = assignedBaseWhere;
     }
 
     try {
-      const [orders, counts] = await Promise.all([
+      const [orders, assignedCounts, availableCount] = await Promise.all([
         prisma.order.findMany({
           where,
           include: {
@@ -52,17 +72,26 @@ async function handler(req, res) {
         }),
         prisma.order.groupBy({
           by: ['status'],
-          where: baseWhere,
+          where: assignedBaseWhere,
           _count: { id: true },
+        }),
+        prisma.order.count({
+          where: availableBaseWhere,
         }),
       ]);
 
-      const stats = { active: 0, onTheWay: 0, delivered: 0, total: 0 };
-      counts.forEach((c) => {
+      const stats = {
+        available: availableCount,
+        active: 0,
+        onTheWay: 0,
+        delivered: 0,
+        total: 0,
+      };
+      assignedCounts.forEach((c) => {
         stats.total += c._count.id;
         if (c.status === 'DELIVERED') stats.delivered += c._count.id;
         if (c.status === 'ON_THE_WAY') stats.onTheWay += c._count.id;
-        if (['ACCEPTED', 'PREPARING', 'ON_THE_WAY'].includes(c.status)) {
+        if (['PENDING', 'ACCEPTED', 'PREPARING', 'ON_THE_WAY'].includes(c.status)) {
           stats.active += c._count.id;
         }
       });
@@ -75,10 +104,53 @@ async function handler(req, res) {
   }
 
   if (req.method === 'PATCH') {
-    const { orderId, status } = req.body || {};
+    const { orderId, status, action } = req.body || {};
 
-    if (!orderId || !status) {
-      return res.status(400).json({ error: 'Buyurtma ID va yangi holat kiritilishi shart.' });
+    if (!orderId) {
+      return res.status(400).json({ error: 'Buyurtma ID kiritilishi shart.' });
+    }
+
+    const courierName =
+      user.customerProfiles?.[0]?.fullName || user.phone || user.email || 'Kuryer';
+
+    // Action 1: Claim an unassigned available order atomically
+    if (action === 'claim') {
+      try {
+        const claimed = await prisma.order.updateMany({
+          where: {
+            id: String(orderId),
+            ...availableBaseWhere,
+          },
+          data: {
+            courierId: user.id,
+          },
+        });
+
+        if (claimed.count === 0) {
+          return res.status(409).json({
+            error: 'Bu buyurtma topilmadi yoki boshqa kuryer allaqachon olib bo‘lgan.',
+          });
+        }
+
+        const updatedOrder = await prisma.order.findUnique({
+          where: { id: String(orderId) },
+          include: { restaurant: { select: { id: true, name: true } } },
+        });
+
+        if (updatedOrder) {
+          await notifyCourierAssigned(updatedOrder, courierName);
+        }
+
+        return res.status(200).json({ success: true, order: updatedOrder });
+      } catch (err) {
+        console.error('[API /api/courier/orders PATCH claim] Error:', err.message);
+        return res.status(500).json({ error: 'Buyurtmani olishda xatolik yuz berdi.' });
+      }
+    }
+
+    // Action 2: Update delivery status of assigned order
+    if (!status) {
+      return res.status(400).json({ error: 'Yangi holat kiritilishi shart.' });
     }
 
     try {
@@ -94,7 +166,9 @@ async function handler(req, res) {
       }
 
       if (!isSuperAdmin && existingOrder.courierId !== user.id) {
-        return res.status(403).json({ error: 'Siz faqat o‘zingizga biriktirilgan buyurtmalarni boshqara olasiz.' });
+        return res.status(403).json({
+          error: 'Siz faqat o‘zingizga biriktirilgan buyurtmalarni boshqara olasiz.',
+        });
       }
 
       const allowedNext = COURIER_ALLOWED_TRANSITIONS[existingOrder.status] || [];
@@ -111,9 +185,6 @@ async function handler(req, res) {
           restaurant: { select: { id: true, name: true } },
         },
       });
-
-      const courierName =
-        user.customerProfiles?.[0]?.fullName || user.phone || user.email || 'Kuryer';
 
       await notifyOrderStatusChange(
         updated,

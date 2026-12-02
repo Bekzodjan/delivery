@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -11,22 +11,25 @@ import {
   RefreshCw,
   Package,
   LogOut,
+  PlusCircle,
 } from 'lucide-react';
 
 export default function CourierDashboardPage() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
-  const [stats, setStats] = useState({ active: 0, onTheWay: 0, delivered: 0, total: 0 });
-  const [filter, setFilter] = useState('ACTIVE'); // ACTIVE | DELIVERED | ALL
+  const [stats, setStats] = useState({ available: 0, active: 0, onTheWay: 0, delivered: 0, total: 0 });
+  const [filter, setFilter] = useState('AVAILABLE'); // AVAILABLE | ACTIVE | DELIVERED
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const initialAutoSwitchedRef = useRef(false);
 
-  const fetchOrders = async (isManual = false) => {
+  const fetchOrders = async (isManual = false, filterOverride = null) => {
+    const activeFilter = filterOverride || filter;
     if (isManual) setRefreshing(true);
     try {
-      const res = await fetch(`/api/courier/orders?status=${filter}`);
+      const res = await fetch(`/api/courier/orders?status=${activeFilter}`);
       if (res.status === 401) {
         router.push('/sign-in');
         return;
@@ -36,8 +39,17 @@ export default function CourierDashboardPage() {
         return;
       }
       const data = await res.json();
+      const nextStats = data.stats || { available: 0, active: 0, onTheWay: 0, delivered: 0, total: 0 };
       setOrders(data.orders || []);
-      setStats(data.stats || { active: 0, onTheWay: 0, delivered: 0, total: 0 });
+      setStats(nextStats);
+
+      // On first load, if courier already has active assigned orders, switch to ACTIVE automatically
+      if (!initialAutoSwitchedRef.current) {
+        initialAutoSwitchedRef.current = true;
+        if (activeFilter === 'AVAILABLE' && nextStats.active > 0 && nextStats.available === 0) {
+          setFilter('ACTIVE');
+        }
+      }
     } catch (err) {
       console.error('Error loading courier orders:', err);
     } finally {
@@ -55,6 +67,29 @@ export default function CourierDashboardPage() {
     return () => clearInterval(interval);
   }, [filter]);
 
+  const handleClaimOrder = async (orderId) => {
+    setUpdatingId(orderId);
+    try {
+      const res = await fetch('/api/courier/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, action: 'claim' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Buyurtmani olishda xatolik yuz berdi.');
+        fetchOrders();
+      } else {
+        setFilter('ACTIVE');
+        fetchOrders(false, 'ACTIVE');
+      }
+    } catch {
+      alert('Tarmoq xatoligi yuz berdi.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   const handleStatusAction = async (orderId, nextStatus) => {
     setUpdatingId(orderId);
     try {
@@ -69,7 +104,7 @@ export default function CourierDashboardPage() {
       } else {
         fetchOrders();
       }
-    } catch (err) {
+    } catch {
       alert('Tarmoq xatoligi yuz berdi.');
     } finally {
       setUpdatingId(null);
@@ -96,6 +131,8 @@ export default function CourierDashboardPage() {
         return <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700">Tayyorlanmoqda</span>;
       case 'ACCEPTED':
         return <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700">Qabul qilindi</span>;
+      case 'PENDING':
+        return <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-[#65746b]">Yangi</span>;
       default:
         return <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-[#65746b]">{status}</span>;
     }
@@ -165,14 +202,18 @@ export default function CourierDashboardPage() {
         ) : (
           <>
             {/* Stats */}
-            <div className="grid grid-cols-3 gap-3 sm:gap-4 mb-6">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-6">
               <div className="bg-white border border-[#e9ede9] rounded-[14px] p-4">
-                <p className="text-[#65746b] text-[12px] font-medium">Faol</p>
-                <p className="text-[24px] font-bold text-[#f35c2b] mt-1">{stats.active}</p>
+                <p className="text-[#65746b] text-[12px] font-medium">Bo‘sh zakazlar</p>
+                <p className="text-[24px] font-bold text-[#f35c2b] mt-1">{stats.available}</p>
+              </div>
+              <div className="bg-white border border-[#e9ede9] rounded-[14px] p-4">
+                <p className="text-[#65746b] text-[12px] font-medium">Mening faol</p>
+                <p className="text-[24px] font-bold text-[#202d28] mt-1">{stats.active}</p>
               </div>
               <div className="bg-white border border-[#e9ede9] rounded-[14px] p-4">
                 <p className="text-[#65746b] text-[12px] font-medium">Yo‘lda</p>
-                <p className="text-[24px] font-bold text-[#202d28] mt-1">{stats.onTheWay}</p>
+                <p className="text-[24px] font-bold text-[#f35c2b] mt-1">{stats.onTheWay}</p>
               </div>
               <div className="bg-white border border-[#e9ede9] rounded-[14px] p-4">
                 <p className="text-[#65746b] text-[12px] font-medium">Yetkazilgan</p>
@@ -181,16 +222,16 @@ export default function CourierDashboardPage() {
             </div>
 
             {/* Filter Tabs */}
-            <div className="flex items-center gap-2 mb-6">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 mb-6">
               {[
-                { key: 'ACTIVE', label: `Faol buyurtmalar (${stats.active})` },
+                { key: 'AVAILABLE', label: `Bo‘sh buyurtmalar (${stats.available})` },
+                { key: 'ACTIVE', label: `Mening buyurtmalarim (${stats.active})` },
                 { key: 'DELIVERED', label: `Yetkazilgan (${stats.delivered})` },
-                { key: 'ALL', label: `Barchasi (${stats.total})` },
               ].map((t) => (
                 <button
                   key={t.key}
                   onClick={() => setFilter(t.key)}
-                  className={`px-4 h-[40px] rounded-[10px] text-[13px] font-semibold transition-colors ${
+                  className={`px-4 h-[40px] rounded-[10px] text-[13px] font-semibold whitespace-nowrap transition-colors ${
                     filter === t.key
                       ? 'bg-[#f35c2b] text-white'
                       : 'bg-white border border-[#e9ede9] text-[#202d28] hover:bg-gray-50'
@@ -206,11 +247,25 @@ export default function CourierDashboardPage() {
               <div className="bg-white border border-[#e9ede9] rounded-[16px] p-12 text-center">
                 <Package className="w-10 h-10 text-[#65746b] mx-auto mb-3 opacity-60" />
                 <p className="font-semibold text-[#202d28] text-[15px]">
-                  Hozircha biriktirilgan buyurtmalar yo‘q
+                  {filter === 'AVAILABLE'
+                    ? 'Hozircha bo‘sh buyurtmalar yo‘q'
+                    : filter === 'ACTIVE'
+                    ? 'Sizda faol buyurtmalar yo‘q'
+                    : 'Yetkazilgan buyurtmalar yo‘q'}
                 </p>
                 <p className="text-[#65746b] text-[13px] mt-1">
-                  Restoran admini buyurtma biriktirganda bu yerda ko‘rinadi.
+                  {filter === 'ACTIVE' && stats.available > 0
+                    ? `"Bo‘sh buyurtmalar (${stats.available})" bo‘limidan yangi zakaz olishingiz mumkin.`
+                    : 'Yangi buyurtmalar kelganda sahifa avtomatik yangilanadi.'}
                 </p>
+                {filter === 'ACTIVE' && stats.available > 0 && (
+                  <button
+                    onClick={() => setFilter('AVAILABLE')}
+                    className="mt-4 bg-[#f35c2b] text-white px-5 py-2.5 rounded-[10px] text-[13px] font-semibold"
+                  >
+                    Bo‘sh buyurtmalarni ko‘rish ({stats.available})
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -287,26 +342,39 @@ export default function CourierDashboardPage() {
                     )}
 
                     {/* Action Buttons */}
-                    {(ord.status === 'ACCEPTED' || ord.status === 'PREPARING') && (
+                    {filter === 'AVAILABLE' ? (
                       <button
-                        onClick={() => handleStatusAction(ord.id, 'ON_THE_WAY')}
-                        disabled={updatingId === ord.id}
-                        className="w-full h-[46px] bg-[#f35c2b] hover:bg-[#e04f20] text-white rounded-[12px] font-semibold text-[14px] flex items-center justify-center gap-2 transition disabled:opacity-50"
-                      >
-                        <Bike className="w-4 h-4" />
-                        {updatingId === ord.id ? 'Yangilanmoqda...' : 'Buyurtmani oldim (Yo‘lga chiqdim)'}
-                      </button>
-                    )}
-
-                    {ord.status === 'ON_THE_WAY' && (
-                      <button
-                        onClick={() => handleStatusAction(ord.id, 'DELIVERED')}
+                        onClick={() => handleClaimOrder(ord.id)}
                         disabled={updatingId === ord.id}
                         className="w-full h-[46px] bg-[#237451] hover:bg-[#1b5e41] text-white rounded-[12px] font-semibold text-[14px] flex items-center justify-center gap-2 transition disabled:opacity-50"
                       >
-                        <CheckCircle className="w-4 h-4" />
-                        {updatingId === ord.id ? 'Yangilanmoqda...' : 'Yetkazib berildi'}
+                        <PlusCircle className="w-4 h-4" />
+                        {updatingId === ord.id ? 'Olinmoqda...' : 'Buyurtmani olish'}
                       </button>
+                    ) : (
+                      <>
+                        {['PENDING', 'ACCEPTED', 'PREPARING'].includes(ord.status) && (
+                          <button
+                            onClick={() => handleStatusAction(ord.id, 'ON_THE_WAY')}
+                            disabled={updatingId === ord.id}
+                            className="w-full h-[46px] bg-[#f35c2b] hover:bg-[#e04f20] text-white rounded-[12px] font-semibold text-[14px] flex items-center justify-center gap-2 transition disabled:opacity-50"
+                          >
+                            <Bike className="w-4 h-4" />
+                            {updatingId === ord.id ? 'Yangilanmoqda...' : 'Buyurtmani oldim (Yo‘lga chiqdim)'}
+                          </button>
+                        )}
+
+                        {ord.status === 'ON_THE_WAY' && (
+                          <button
+                            onClick={() => handleStatusAction(ord.id, 'DELIVERED')}
+                            disabled={updatingId === ord.id}
+                            className="w-full h-[46px] bg-[#237451] hover:bg-[#1b5e41] text-white rounded-[12px] font-semibold text-[14px] flex items-center justify-center gap-2 transition disabled:opacity-50"
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            {updatingId === ord.id ? 'Yangilanmoqda...' : 'Yetkazib berildi'}
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 ))}
