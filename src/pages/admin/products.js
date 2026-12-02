@@ -22,6 +22,8 @@ export default function AdminProductsPage() {
   const [newProdOldPrice, setNewProdOldPrice] = useState('');
   const [newProdRestaurant, setNewProdRestaurant] = useState('');
   const [newProdCategory, setNewProdCategory] = useState('');
+  const [newProdImage, setNewProdImage] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [modalError, setModalError] = useState('');
   const [modalLoading, setModalLoading] = useState(false);
 
@@ -58,6 +60,39 @@ export default function AdminProductsPage() {
     }
   };
 
+  const handleImageFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setModalError('Rasm hajmi 5 MB dan oshmasligi kerak.');
+      return;
+    }
+
+    setModalError('');
+    setUploadingImage(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Faylni o‘qib bo‘lmadi'));
+        reader.readAsDataURL(file);
+      });
+
+      const res = await fetch('/api/admin/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl, folder: 'products' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Rasmni yuklashda xatolik');
+      setNewProdImage(data.url);
+    } catch (err) {
+      setModalError(err.message);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const handleCreateProduct = async (e) => {
     e.preventDefault();
     setModalError('');
@@ -74,6 +109,7 @@ export default function AdminProductsPage() {
           oldPrice: newProdOldPrice || null,
           restaurantId: newProdRestaurant,
           categoryId: newProdCategory,
+          image: newProdImage || undefined,
         }),
       });
 
@@ -85,6 +121,7 @@ export default function AdminProductsPage() {
       setNewProdDesc('');
       setNewProdPrice('');
       setNewProdOldPrice('');
+      setNewProdImage('');
       fetchProducts();
     } catch (err) {
       setModalError(err.message);
@@ -342,6 +379,31 @@ export default function AdminProductsPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[#65746b] font-medium text-[12px] mb-1">
+                  Taom rasmi (kompyuterdan yuklash)
+                </label>
+                <div className="flex items-center gap-3">
+                  {newProdImage && (
+                    <img
+                      src={newProdImage}
+                      alt=""
+                      className="w-12 h-12 rounded-lg object-cover border border-[#e9ede9] shrink-0"
+                    />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleImageFileChange}
+                    disabled={uploadingImage}
+                    className="block w-full text-[12px] text-[#65746b] file:mr-3 file:py-2 file:px-3 file:rounded-[8px] file:border-0 file:text-[12px] file:font-semibold file:bg-[#fff4e8] file:text-[#f35c2b] hover:file:bg-[#ffe8d1]"
+                  />
+                </div>
+                {uploadingImage && (
+                  <p className="text-[11px] text-[#237b52] mt-1">Rasm yuklanmoqda...</p>
+                )}
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-[#e9ede9]">

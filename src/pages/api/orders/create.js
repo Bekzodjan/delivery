@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { prisma } from '../../../lib/prisma';
 import { getSessionUser } from '../../../lib/auth';
 import { applyRateLimit } from '../../../lib/rateLimit';
+import { calculateDeliveryFee, isValidDeliveryCoords } from '../../../lib/deliveryPricing';
+import { notifyNewOrder } from '../../../lib/telegram';
 
 /**
  * Server-side order creation with atomic promo validation, database transaction,
@@ -30,6 +32,7 @@ export default async function handler(req, res) {
       notes,
       items,
       promoCode,
+      deliveryLocation,
     } = req.body;
 
     if (!customerName || !phoneNumber || !address) {
@@ -95,7 +98,14 @@ export default async function handler(req, res) {
         });
       }
 
-      const deliveryFee = dbProducts[0].restaurant.deliveryFee || 10000;
+      const baseDeliveryFee = dbProducts[0].restaurant.deliveryFee ?? 10000;
+      const feeCalc = calculateDeliveryFee({
+        baseFee: baseDeliveryFee,
+        restaurantSlug: dbProducts[0].restaurant.slug,
+        deliveryLat: deliveryLocation?.lat,
+        deliveryLng: deliveryLocation?.lng,
+      });
+      const deliveryFee = feeCalc.deliveryFee;
 
       // 3. Server-side Promo validation with real PostgreSQL row-level concurrency lock
       let appliedDiscount = 0;
@@ -186,16 +196,32 @@ export default async function handler(req, res) {
         },
       });
 
-      return { order: newOrder, guestAccessToken: rawGuestToken };
+      return {
+        order: newOrder,
+        guestAccessToken: rawGuestToken,
+        distanceKm: feeCalc.distanceKm,
+      };
     }, {
       maxWait: 10000, // 10s max wait for connection from Neon pooler
       timeout: 15000, // 15s execution timeout
     });
 
+    // Send non-blocking Telegram notification for the new order
+    const locationMeta =
+      deliveryLocation && isValidDeliveryCoords(deliveryLocation.lat, deliveryLocation.lng)
+        ? {
+            lat: Number(deliveryLocation.lat),
+            lng: Number(deliveryLocation.lng),
+            distanceKm: createdOrder.distanceKm,
+          }
+        : null;
+    await notifyNewOrder(createdOrder.order, locationMeta);
+
     return res.status(201).json({
       success: true,
       data: createdOrder.order,
       guestAccessToken: createdOrder.guestAccessToken,
+      distanceKm: createdOrder.distanceKm,
       message: 'Buyurtmangiz muvaffaqiyatli qabul qilindi!',
     });
   } catch (err) {

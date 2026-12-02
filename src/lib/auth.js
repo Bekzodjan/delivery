@@ -286,3 +286,28 @@ export function requireSuperAdmin(handler) {
     return handler(req, res);
   };
 }
+
+/**
+ * Higher-order API middleware requiring platform COURIER, in-house restaurant COURIER, or SUPER_ADMIN
+ */
+export function requireCourier(handler) {
+  return async (req, res) => {
+    const user = await getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Avtorizatsiyadan o‘tish talab etiladi.' });
+    }
+
+    const isSuperAdmin = user.globalRole === 'SUPER_ADMIN';
+    const isPlatformCourier = user.globalRole === 'COURIER';
+    const isRestaurantCourier =
+      Array.isArray(user.memberships) &&
+      user.memberships.some((m) => m.isActive && m.role === 'COURIER');
+
+    if (!isSuperAdmin && !isPlatformCourier && !isRestaurantCourier) {
+      return res.status(403).json({ error: 'Kuryer paneliga kirish huquqi yo‘q.' });
+    }
+
+    req.user = user;
+    return handler(req, res);
+  };
+}

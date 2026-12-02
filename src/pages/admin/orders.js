@@ -7,6 +7,7 @@ export default function AdminOrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
   const [restaurants, setRestaurants] = useState([]);
+  const [couriers, setCouriers] = useState([]);
   const [statusCounts, setStatusCounts] = useState({});
   const [activeStatus, setActiveStatus] = useState('ALL');
   const [selectedRestaurant, setSelectedRestaurant] = useState('ALL');
@@ -33,6 +34,7 @@ export default function AdminOrdersPage() {
       const data = await res.json();
       setOrders(data.orders || []);
       setRestaurants(data.restaurants || []);
+      setCouriers(data.couriers || []);
       setStatusCounts(data.statusCounts || {});
     } catch (err) {
       console.error('Error fetching admin orders:', err);
@@ -50,10 +52,37 @@ export default function AdminOrdersPage() {
       });
       if (res.ok) {
         fetchOrders();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        if (data.error) alert(data.error);
       }
     } catch (err) {
       console.error('Error updating order:', err);
     }
+  };
+
+  const handleAssignCourier = async (orderId, courierId) => {
+    try {
+      const res = await fetch('/api/admin/orders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, courierId: courierId || null }),
+      });
+      if (res.ok) {
+        fetchOrders();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        if (data.error) alert(data.error);
+      }
+    } catch (err) {
+      console.error('Error assigning courier:', err);
+    }
+  };
+
+  const formatCourierLabel = (c) => {
+    const name = c.customerProfiles?.[0]?.fullName;
+    const contact = c.phone || c.email || c.id;
+    return name ? `${name} (${contact})` : contact;
   };
 
   const formatPrice = (val) => new Intl.NumberFormat('uz-UZ').format(val || 0);
@@ -157,6 +186,7 @@ export default function AdminOrdersPage() {
               <th className="py-3.5 px-4">Mijoz</th>
               <th className="py-3.5 px-4">Restoran</th>
               <th className="py-3.5 px-4">Summa</th>
+              <th className="py-3.5 px-4">Kuryer</th>
               <th className="py-3.5 px-4">Holat</th>
               <th className="py-3.5 px-4 text-right">Amal</th>
             </tr>
@@ -172,6 +202,20 @@ export default function AdminOrdersPage() {
                   </td>
                   <td className="py-4 px-4">{ord.restaurant?.name || '—'}</td>
                   <td className="py-4 px-4 font-medium">{formatPrice(ord.totalPrice)} so‘m</td>
+                  <td className="py-4 px-4">
+                    <select
+                      value={ord.courierId || ''}
+                      onChange={(e) => handleAssignCourier(ord.id, e.target.value)}
+                      className="border border-[#e9ede9] rounded-[8px] px-2 py-1 text-[12px] bg-white text-[#202d28] focus:outline-none max-w-[160px]"
+                    >
+                      <option value="">Biriktirilmagan</option>
+                      {couriers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {formatCourierLabel(c)}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
                   <td className="py-4 px-4">{getStatusBadge(ord.status)}</td>
                   <td className="py-4 px-4 text-right">
                     <select
@@ -191,7 +235,7 @@ export default function AdminOrdersPage() {
               ))
             ) : (
               <tr>
-                <td colSpan={6} className="py-12 text-center text-[#65746b]">
+                <td colSpan={7} className="py-12 text-center text-[#65746b]">
                   Mos keluvchi buyurtmalar topilmadi.
                 </td>
               </tr>

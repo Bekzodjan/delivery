@@ -2,8 +2,10 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import Layout from '@/components/Layout';
+import YandexMapPicker from '@/components/YandexMapPicker';
 import { useCart } from '@/context/CartContext';
 import { orderService } from '@/services/orderService';
+import { calculateDeliveryFee } from '@/lib/deliveryPricing';
 import { Check, ShieldCheck, ArrowRight, ArrowLeft } from 'lucide-react';
 
 export default function CheckoutPage() {
@@ -35,6 +37,17 @@ export default function CheckoutPage() {
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
+  const [deliveryLocation, setDeliveryLocation] = useState(null);
+
+  const primaryRestaurantSlug = items[0]?.restaurantSlug || items[0]?.restaurant?.slug || null;
+  const distanceCalc = calculateDeliveryFee({
+    baseFee: deliveryFee,
+    restaurantSlug: primaryRestaurantSlug,
+    deliveryLat: deliveryLocation?.lat,
+    deliveryLng: deliveryLocation?.lng,
+  });
+  const effectiveDeliveryFee = subtotal > 0 ? distanceCalc.deliveryFee : 0;
+  const effectiveTotalPrice = Math.max(0, subtotal + effectiveDeliveryFee - discountAmount);
 
   const formatUz = (num) => new Intl.NumberFormat('uz-UZ').format(num) + ' so‘m';
 
@@ -82,10 +95,13 @@ export default function CheckoutPage() {
         quantity: i.quantity,
       })),
       promoCode,
+      deliveryLocation: deliveryLocation
+        ? { lat: deliveryLocation.lat, lng: deliveryLocation.lng }
+        : null,
       subtotal,
-      deliveryFee,
+      deliveryFee: effectiveDeliveryFee,
       discountAmount,
-      totalPrice,
+      totalPrice: effectiveTotalPrice,
     };
 
     const result = await orderService.createOrder(orderPayload);
@@ -265,6 +281,17 @@ export default function CheckoutPage() {
                   Yetkazib berish manzili
                 </h2>
               </div>
+
+              <YandexMapPicker
+                value={deliveryLocation}
+                distanceKm={distanceCalc.distanceKm}
+                onChange={({ lat, lng, address }) => {
+                  setDeliveryLocation({ lat, lng });
+                  if (address) {
+                    setFormData((prev) => ({ ...prev, street: address }));
+                  }
+                }}
+              />
 
               <div>
                 <label className="block text-[12px] font-medium text-[#748079] mb-1.5">
@@ -468,8 +495,11 @@ export default function CheckoutPage() {
                   <span className="font-semibold text-[#202d28]">{formatUz(subtotal)}</span>
                 </div>
                 <div className="flex justify-between text-[#748079]">
-                  <span>Yetkazib berish</span>
-                  <span className="font-semibold text-[#202d28]">{formatUz(deliveryFee)}</span>
+                  <span>
+                    Yetkazib berish
+                    {distanceCalc.distanceKm !== null ? ` (~${distanceCalc.distanceKm} km)` : ''}
+                  </span>
+                  <span className="font-semibold text-[#202d28]">{formatUz(effectiveDeliveryFee)}</span>
                 </div>
                 {discountAmount > 0 && (
                   <div className="flex justify-between text-[#237451] font-semibold">
@@ -480,7 +510,7 @@ export default function CheckoutPage() {
                 <div className="border-t border-[#e9ede9] pt-3 flex justify-between items-baseline">
                   <span className="font-bold text-[16px] text-[#202d28]">Jami to‘lov</span>
                   <span className="font-black text-[22px] text-[#f35c2b]">
-                    {formatUz(totalPrice)}
+                    {formatUz(effectiveTotalPrice)}
                   </span>
                 </div>
               </div>

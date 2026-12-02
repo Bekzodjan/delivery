@@ -34,6 +34,8 @@ export default function AdminRestaurantsPage() {
   const [formDeliveryFee, setFormDeliveryFee] = useState('10000');
   const [formDeliveryTime, setFormDeliveryTime] = useState('25–35 daq');
   const [formMinOrder, setFormMinOrder] = useState('30000');
+  const [formImage, setFormImage] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [formIsActive, setFormIsActive] = useState(true);
   const [formInitialOwnerId, setFormInitialOwnerId] = useState('');
   const [formError, setFormError] = useState('');
@@ -87,6 +89,7 @@ export default function AdminRestaurantsPage() {
     setFormDeliveryFee('10000');
     setFormDeliveryTime('25–35 daq');
     setFormMinOrder('30000');
+    setFormImage('');
     setFormIsActive(true);
     setFormInitialOwnerId('');
     setFormError('');
@@ -104,6 +107,7 @@ export default function AdminRestaurantsPage() {
     setFormDeliveryFee(String(rest.deliveryFee ?? 10000));
     setFormDeliveryTime(rest.deliveryTime || '');
     setFormMinOrder(String(rest.minOrder ?? 30000));
+    setFormImage(rest.image || '');
     setFormIsActive(Boolean(rest.isActive));
     setFormInitialOwnerId('');
     setFormError('');
@@ -115,6 +119,39 @@ export default function AdminRestaurantsPage() {
     setSelectedOwnerId('');
     setAssignError('');
     setAssignSuccess('');
+  };
+
+  const handleRestaurantImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setFormError('Rasm hajmi 5 MB dan oshmasligi kerak.');
+      return;
+    }
+
+    setFormError('');
+    setUploadingImage(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Faylni o‘qib bo‘lmadi'));
+        reader.readAsDataURL(file);
+      });
+
+      const res = await fetch('/api/admin/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl, folder: 'restaurants' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Rasmni yuklashda xatolik');
+      setFormImage(data.url);
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const handleSaveRestaurant = async (e) => {
@@ -132,6 +169,7 @@ export default function AdminRestaurantsPage() {
         deliveryFee: parseInt(formDeliveryFee, 10),
         deliveryTime: formDeliveryTime,
         minOrder: formMinOrder !== '' ? parseInt(formMinOrder, 10) : 30000,
+        ...(formImage ? { image: formImage } : {}),
         isActive: formIsActive,
       };
 
@@ -548,6 +586,31 @@ export default function AdminRestaurantsPage() {
                   </select>
                 </div>
               )}
+
+              <div>
+                <label className="block text-[#65746b] font-medium text-[12px] mb-1">
+                  Restoran rasmi (kompyuterdan yuklash)
+                </label>
+                <div className="flex items-center gap-3">
+                  {formImage && (
+                    <img
+                      src={formImage}
+                      alt=""
+                      className="w-12 h-12 rounded-lg object-cover border border-[#e9ede9] shrink-0"
+                    />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleRestaurantImageUpload}
+                    disabled={uploadingImage}
+                    className="block w-full text-[12px] text-[#65746b] file:mr-3 file:py-2 file:px-3 file:rounded-[8px] file:border-0 file:text-[12px] file:font-semibold file:bg-[#fff4e8] file:text-[#f35c2b] hover:file:bg-[#ffe8d1]"
+                  />
+                </div>
+                {uploadingImage && (
+                  <p className="text-[11px] text-[#237b52] mt-1">Rasm yuklanmoqda...</p>
+                )}
+              </div>
 
               <label className="flex items-center gap-2 cursor-pointer pt-1">
                 <input
