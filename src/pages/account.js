@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { useAuth } from '@/context/AuthContext';
 
 export default function AccountPage() {
   const router = useRouter();
+  const { user: authUser } = useAuth();
   const [profile, setProfile] = useState(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -83,6 +85,13 @@ export default function AccountPage() {
   }
 
   const fullNameDisplay = `${firstName} ${lastName}`.trim() || 'Foydalanuvchi';
+  const isSuperAdmin = authUser?.globalRole === 'SUPER_ADMIN';
+  const staffMemberships = (authUser?.memberships || []).filter((m) => m.isActive && m.role !== 'COURIER');
+  const isRestaurantStaff = staffMemberships.length > 0;
+  const isCourier =
+    authUser?.globalRole === 'COURIER' ||
+    Boolean((authUser?.memberships || []).some((m) => m.isActive && m.role === 'COURIER'));
+  const hasWorkRole = isSuperAdmin || isRestaurantStaff || isCourier;
 
   return (
     <>
@@ -187,6 +196,39 @@ export default function AccountPage() {
                 <div className="flex items-center px-4 py-3 rounded-[10px] text-[#202d28] font-medium text-[14px] hover:bg-white cursor-pointer transition-colors">
                   Sevimlilar
                 </div>
+              </div>
+
+              {/* Ishlash bo'limi (Work Mode) */}
+              <div className="pt-4 border-t border-[#e9ede9] space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#65746b]">
+                  Ishlash bo‘limi
+                </p>
+                {hasWorkRole ? (
+                  <div className="space-y-2">
+                    {(isSuperAdmin || isRestaurantStaff) && (
+                      <Link
+                        href="/admin"
+                        className="block w-full bg-[#237b52] hover:bg-[#1c6443] text-white px-4 py-2.5 rounded-[10px] text-[13px] font-semibold text-center transition-colors"
+                      >
+                        {isSuperAdmin
+                          ? 'Platforma boshqaruvi →'
+                          : `${staffMemberships[0]?.restaurant?.name || 'Restoran'} boshqaruvi →`}
+                      </Link>
+                    )}
+                    {(isCourier || isSuperAdmin) && (
+                      <Link
+                        href="/courier"
+                        className="block w-full bg-white hover:bg-[#fff4e8] border border-[#f35c2b] text-[#f35c2b] px-4 py-2.5 rounded-[10px] text-[13px] font-semibold text-center transition-colors"
+                      >
+                        Kuryer rejimi →
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-[#65746b] leading-relaxed">
+                    Restoran egasi yoki kuryer sifatida ulanganingizda ish rejimi shu yerda avtomatik ochiladi.
+                  </p>
+                )}
               </div>
 
               <div className="pt-4 border-t border-[#e9ede9]">

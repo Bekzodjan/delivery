@@ -121,6 +121,12 @@ export default function CourierDashboardPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="hidden sm:inline-flex items-center px-3 py-2 text-[12px] font-semibold text-[#237b52] hover:underline"
+            >
+              Mijoz rejimi ↗
+            </Link>
             <button
               onClick={() => fetchOrders(true)}
               disabled={refreshing}

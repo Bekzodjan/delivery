@@ -3,7 +3,7 @@ import { useRouter } from 'next/router';
 import { useState, useEffect } from 'react';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
-import { MapPin, ChevronDown, Search, ShoppingBag, Menu, X } from 'lucide-react';
+import { MapPin, ChevronDown, Search, ShoppingBag, Menu, X, Briefcase } from 'lucide-react';
 
 export default function Header() {
   const router = useRouter();
@@ -12,6 +12,16 @@ export default function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [bouncing, setBouncing] = useState(false);
+
+  const isSuperAdmin = user?.globalRole === 'SUPER_ADMIN';
+  const isRestaurantStaff = Boolean(
+    user?.memberships?.some((m) => m.isActive && m.role !== 'COURIER')
+  );
+  const isCourier =
+    user?.globalRole === 'COURIER' ||
+    Boolean(user?.memberships?.some((m) => m.isActive && m.role === 'COURIER'));
+  const hasWorkMode = isSuperAdmin || isRestaurantStaff || isCourier;
+  const workHref = isSuperAdmin || isRestaurantStaff ? '/admin' : '/courier';
 
   useEffect(() => {
     if (cartTrigger > 0) {
@@ -98,10 +108,21 @@ export default function Header() {
             </span>
           </Link>
 
-          {/* Login / Account Button */}
+          {/* Work Mode Switcher (for Super Admin, Restaurant Staff, Couriers) */}
+          {hasWorkMode && (
+            <Link
+              href={workHref}
+              className="hidden sm:inline-flex bg-[#ebf4ec] hover:bg-[#dceee0] text-[#237b52] h-[44px] sm:h-[48px] px-4 rounded-[12px] items-center gap-1.5 text-[13px] font-semibold transition-all duration-200 active:scale-95 whitespace-nowrap"
+            >
+              <Briefcase className="w-4 h-4" />
+              <span>Ish rejimi</span>
+            </Link>
+          )}
+
+          {/* Login / Account Button (always goes to personal customer /account) */}
           {user ? (
             <Link
-              href={user.globalRole === 'SUPER_ADMIN' || (user.memberships && user.memberships.length > 0) ? '/admin' : '/account'}
+              href="/account"
               className="hidden sm:inline-flex bg-white hover:bg-[#f7f8f5] text-[#202d28] border border-[#e9ede9] h-[44px] sm:h-[48px] px-5 sm:px-6 rounded-[12px] items-center justify-center text-[14px] font-semibold transition-all duration-200 active:scale-95 hover:border-[#f35c2b]/40 hover:-translate-y-0.5"
             >
               {user.customerProfiles?.[0]?.fullName?.split(' ')[0] || user.phone || 'Kabinet'}
@@ -178,25 +199,34 @@ export default function Header() {
             </div>
           </div>
 
-          <div className="pt-2 flex gap-2">
+          <div className="pt-2 flex flex-wrap gap-2">
+            {hasWorkMode && (
+              <Link
+                href={workHref}
+                className="w-full bg-[#ebf4ec] text-[#237b52] h-[42px] rounded-[10px] text-[14px] font-semibold flex items-center justify-center gap-2"
+              >
+                <Briefcase className="w-4 h-4" />
+                Ish rejimiga o‘tish
+              </Link>
+            )}
             {user ? (
               <Link
-                href={user.globalRole === 'SUPER_ADMIN' || (user.memberships && user.memberships.length > 0) ? '/admin' : '/account'}
-                className="w-full bg-white border border-[#e9ede9] h-[42px] rounded-[10px] text-[14px] font-semibold text-[#202d28] flex items-center justify-center"
+                href="/account"
+                className="flex-1 bg-white border border-[#e9ede9] h-[42px] rounded-[10px] text-[14px] font-semibold text-[#202d28] flex items-center justify-center"
               >
                 {user.customerProfiles?.[0]?.fullName?.split(' ')[0] || 'Kabinet'}
               </Link>
             ) : (
               <Link
                 href="/sign-in"
-                className="w-full bg-white border border-[#e9ede9] h-[42px] rounded-[10px] text-[14px] font-semibold text-[#202d28] flex items-center justify-center"
+                className="flex-1 bg-white border border-[#e9ede9] h-[42px] rounded-[10px] text-[14px] font-semibold text-[#202d28] flex items-center justify-center"
               >
                 Kirish
               </Link>
             )}
             <Link
               href="/cart"
-              className="w-full bg-[#f35c2b] text-white h-[42px] rounded-[10px] text-[14px] font-semibold flex items-center justify-center gap-2"
+              className="flex-1 bg-[#f35c2b] text-white h-[42px] rounded-[10px] text-[14px] font-semibold flex items-center justify-center gap-2"
             >
               Savat ({totalItemsCount})
             </Link>

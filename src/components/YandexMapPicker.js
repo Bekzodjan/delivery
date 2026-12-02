@@ -30,6 +30,82 @@ function loadYandexMaps(apiKey) {
   return yandexScriptPromise;
 }
 
+async function nominatimReverse(lat, lng) {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&accept-language=uz,ru`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data) return null;
+    const addr = data.address || {};
+    const parts = [addr.road || addr.neighbourhood || addr.suburb, addr.house_number].filter(Boolean);
+    return parts.length > 0 ? parts.join(', ') : data.display_name?.split(',').slice(0, 3).join(', ') || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Search address suggestions in Uzbekistan (Yandex Geocoder primary, Nominatim fallback).
+ * Returns array of { label, sublabel, address, lat, lng }.
+ */
+export async function searchAddressSuggestions(query) {
+  const clean = String(query || '').trim();
+  if (clean.length < 3) return [];
+
+  // 1. Try Yandex Geocoder if loaded
+  if (typeof window !== 'undefined' && window.ymaps && typeof window.ymaps.geocode === 'function') {
+    try {
+      const searchStr = clean.toLowerCase().includes('toshkent') || clean.toLowerCase().includes('ташкент')
+        ? clean
+        : `Toshkent, ${clean}`;
+      const res = await window.ymaps.geocode(searchStr, { results: 5 });
+      const items = [];
+      res.geoObjects.each((geo) => {
+        const coords = geo.geometry.getCoordinates();
+        if (Array.isArray(coords) && coords.length === 2) {
+          const fullAddress = geo.getAddressLine ? geo.getAddressLine() : geo.properties.get('text');
+          const name = geo.properties.get('name') || fullAddress;
+          const desc = geo.properties.get('description') || '';
+          items.push({
+            label: name,
+            sublabel: desc,
+            address: fullAddress || name,
+            lat: Number(coords[0].toFixed(6)),
+            lng: Number(coords[1].toFixed(6)),
+          });
+        }
+      });
+      if (items.length > 0) return items;
+    } catch {
+      // Fall through to Nominatim
+    }
+  }
+
+  // 2. Fallback: OpenStreetMap Nominatim scoped to Uzbekistan
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&countrycodes=uz&limit=5&addressdetails=1&accept-language=uz,ru&q=${encodeURIComponent(clean)}`
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!Array.isArray(data)) return [];
+    return data.map((item) => {
+      const parts = String(item.display_name || '').split(',').map((s) => s.trim());
+      return {
+        label: parts.slice(0, 2).join(', ') || item.display_name,
+        sublabel: parts.slice(2, 4).join(', '),
+        address: parts.slice(0, 3).join(', ') || item.display_name,
+        lat: Number(parseFloat(item.lat).toFixed(6)),
+        lng: Number(parseFloat(item.lon).toFixed(6)),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export default function YandexMapPicker({ value, onChange, distanceKm }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -40,7 +116,7 @@ export default function YandexMapPicker({ value, onChange, distanceKm }) {
 
   const apiKey = process.env.NEXT_PUBLIC_YANDEX_MAPS_API_KEY || '';
 
-  const updatePoint = (lat, lng, ymapsInstance = null) => {
+  const updatePointFromMap = async (lat, lng, ymapsInstance = null) => {
     const cleanLat = Number(lat.toFixed(6));
     const cleanLng = Number(lng.toFixed(6));
 
@@ -53,19 +129,40 @@ export default function YandexMapPicker({ value, onChange, distanceKm }) {
 
     onChange({ lat: cleanLat, lng: cleanLng, address: null });
 
+    let resolvedAddress = null;
     const ym = ymapsInstance || (typeof window !== 'undefined' ? window.ymaps : null);
     if (ym && typeof ym.geocode === 'function') {
-      ym.geocode([cleanLat, cleanLng])
-        .then((res) => {
-          const firstGeo = res.geoObjects.get(0);
-          const addr = firstGeo ? firstGeo.getAddressLine() : null;
-          if (addr) {
-            onChange({ lat: cleanLat, lng: cleanLng, address: addr });
-          }
-        })
-        .catch(() => {});
+      try {
+        const res = await ym.geocode([cleanLat, cleanLng]);
+        const firstGeo = res.geoObjects.get(0);
+        if (firstGeo && typeof firstGeo.getAddressLine === 'function') {
+          resolvedAddress = firstGeo.getAddressLine();
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (!resolvedAddress) {
+      resolvedAddress = await nominatimReverse(cleanLat, cleanLng);
+    }
+
+    if (resolvedAddress) {
+      onChange({ lat: cleanLat, lng: cleanLng, address: resolvedAddress });
     }
   };
+
+  // Sync external coordinate changes (e.g. when user picks an address suggestion) to the map
+  useEffect(() => {
+    if (!mapReady || !value?.lat || !value?.lng) return;
+    const coords = [value.lat, value.lng];
+    if (markerRef.current) {
+      markerRef.current.geometry.setCoordinates(coords);
+    }
+    if (mapRef.current) {
+      mapRef.current.setCenter(coords, 15, { duration: 250 });
+    }
+  }, [mapReady, value?.lat, value?.lng]);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,9 +172,10 @@ export default function YandexMapPicker({ value, onChange, distanceKm }) {
       .then((ymaps) => {
         if (cancelled || !containerRef.current || mapRef.current) return;
 
-        const initialCoords = value?.lat && value?.lng
-          ? [value.lat, value.lng]
-          : [TASHKENT_CENTER.lat, TASHKENT_CENTER.lng];
+        const initialCoords =
+          value?.lat && value?.lng
+            ? [value.lat, value.lng]
+            : [TASHKENT_CENTER.lat, TASHKENT_CENTER.lng];
 
         const map = new ymaps.Map(containerRef.current, {
           center: initialCoords,
@@ -94,14 +192,14 @@ export default function YandexMapPicker({ value, onChange, distanceKm }) {
         placemark.events.add('dragend', () => {
           const coords = placemark.geometry.getCoordinates();
           if (Array.isArray(coords) && coords.length === 2) {
-            updatePoint(coords[0], coords[1], ymaps);
+            updatePointFromMap(coords[0], coords[1], ymaps);
           }
         });
 
         map.events.add('click', (e) => {
           const coords = e.get('coords');
           if (Array.isArray(coords) && coords.length === 2) {
-            updatePoint(coords[0], coords[1], ymaps);
+            updatePointFromMap(coords[0], coords[1], ymaps);
           }
         });
 
@@ -112,7 +210,7 @@ export default function YandexMapPicker({ value, onChange, distanceKm }) {
       })
       .catch(() => {
         if (!cancelled) {
-          setMapError('Xarita yuklanmadi (manzilni qo‘lda kiriting yoki GPS tugmasidan foydalaning).');
+          setMapError('Xarita yuklanmadi (manzilni kiriting — tavsiyalar avtomatik chiqadi).');
         }
       });
 
@@ -135,7 +233,7 @@ export default function YandexMapPicker({ value, onChange, distanceKm }) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocating(false);
-        updatePoint(pos.coords.latitude, pos.coords.longitude);
+        updatePointFromMap(pos.coords.latitude, pos.coords.longitude);
       },
       () => {
         setLocating(false);
@@ -150,7 +248,7 @@ export default function YandexMapPicker({ value, onChange, distanceKm }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[12px] font-medium text-[#748079] inline-flex items-center gap-1.5">
           <MapPin className="w-3.5 h-3.5 text-[#f35c2b]" />
-          Xaritadan aniq manzilni belgilang (yetkazish narxi masofaga qarab hisoblanadi)
+          Xaritadan belgilang yoki quyida manzil yozing
         </span>
         <button
           type="button"

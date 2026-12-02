@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import Layout from '@/components/Layout';
-import YandexMapPicker from '@/components/YandexMapPicker';
+import YandexMapPicker, { searchAddressSuggestions } from '@/components/YandexMapPicker';
 import { useCart } from '@/context/CartContext';
 import { orderService } from '@/services/orderService';
 import { calculateDeliveryFee } from '@/lib/deliveryPricing';
-import { Check, ShieldCheck, ArrowRight, ArrowLeft } from 'lucide-react';
+import { Check, ShieldCheck, ArrowRight, ArrowLeft, MapPin } from 'lucide-react';
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -38,6 +38,45 @@ export default function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [deliveryLocation, setDeliveryLocation] = useState(null);
+  const [addressSuggestions, setAddressSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [searchingAddress, setSearchingAddress] = useState(false);
+  const skipNextSuggestRef = useRef(true);
+
+  useEffect(() => {
+    if (skipNextSuggestRef.current) {
+      skipNextSuggestRef.current = false;
+      return;
+    }
+
+    const q = (formData.street || '').trim();
+    if (q.length < 3) {
+      setAddressSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setSearchingAddress(true);
+      const results = await searchAddressSuggestions(q);
+      setAddressSuggestions(results);
+      setShowSuggestions(results.length > 0);
+      setSearchingAddress(false);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [formData.street]);
+
+  const handleSelectSuggestion = (item) => {
+    skipNextSuggestRef.current = true;
+    setFormData((prev) => ({ ...prev, street: item.address }));
+    setDeliveryLocation({ lat: item.lat, lng: item.lng });
+    setAddressSuggestions([]);
+    setShowSuggestions(false);
+    if (errors.street) {
+      setErrors((prev) => ({ ...prev, street: null }));
+    }
+  };
 
   const primaryRestaurantSlug = items[0]?.restaurantSlug || items[0]?.restaurant?.slug || null;
   const distanceCalc = calculateDeliveryFee({
@@ -288,25 +327,64 @@ export default function CheckoutPage() {
                 onChange={({ lat, lng, address }) => {
                   setDeliveryLocation({ lat, lng });
                   if (address) {
+                    skipNextSuggestRef.current = true;
                     setFormData((prev) => ({ ...prev, street: address }));
+                    setShowSuggestions(false);
                   }
                 }}
               />
 
-              <div>
+              <div className="relative">
                 <label className="block text-[12px] font-medium text-[#748079] mb-1.5">
                   Ko‘cha va uy raqami
                 </label>
                 <input
                   type="text"
                   name="street"
+                  autoComplete="off"
                   value={formData.street}
                   onChange={handleChange}
+                  onFocus={() => {
+                    if (addressSuggestions.length > 0) setShowSuggestions(true);
+                  }}
+                  onBlur={() => {
+                    setTimeout(() => setShowSuggestions(false), 180);
+                  }}
                   className={`w-full bg-white border ${
                     errors.street ? 'border-red-500' : 'border-[#e9ede9]'
                   } rounded-[10px] h-[48px] px-4 text-[14px] text-[#202d28] focus:outline-none focus:border-[#f35c2b]`}
-                  placeholder="Masalan, Amir Temur shoh ko‘chasi"
+                  placeholder="Masalan, Amir Temur shoh ko‘chasi, 15"
                 />
+                {searchingAddress && (
+                  <p className="text-[11px] text-[#748079] mt-1">Manzillar qidirilmoqda...</p>
+                )}
+                {showSuggestions && addressSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-[76px] z-30 bg-white border border-[#e9ede9] rounded-[12px] shadow-lg overflow-hidden">
+                    {addressSuggestions.map((item, idx) => (
+                      <button
+                        key={`${item.lat}-${item.lng}-${idx}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelectSuggestion(item);
+                        }}
+                        className="w-full text-left px-4 py-2.5 hover:bg-[#fff9f4] border-b border-[#f7f8f5] last:border-b-0 flex items-start gap-2.5 transition-colors"
+                      >
+                        <MapPin className="w-4 h-4 text-[#f35c2b] shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-[#202d28] truncate">
+                            {item.label}
+                          </div>
+                          {item.sublabel && (
+                            <div className="text-[11px] text-[#748079] truncate">
+                              {item.sublabel}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {errors.street && <p className="text-red-500 text-[11px] mt-1">{errors.street}</p>}
               </div>
 

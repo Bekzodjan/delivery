@@ -1,9 +1,16 @@
 import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { useAuth } from '../../context/AuthContext';
 
 export default function AdminLayout({ activePage, children }) {
   const router = useRouter();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.globalRole === 'SUPER_ADMIN';
+  const restaurantName = user?.memberships?.[0]?.restaurant?.name;
+  const roleLabel = isSuperAdmin
+    ? 'Super Admin'
+    : restaurantName || 'Restoran boshqaruvi';
 
   const handleSignOut = async () => {
     try {
@@ -31,12 +38,12 @@ export default function AdminLayout({ activePage, children }) {
         </div>
 
         <div className="flex items-center gap-6">
-          <Link href="/" className="text-[#65746b] font-medium text-[13px] hover:text-[#202d28]">
-            Asosiy saytga o‘tish ↗
+          <Link href="/" className="text-[#237b52] font-semibold text-[13px] hover:underline">
+            Mijoz rejimiga o‘tish ↗
           </Link>
-          <div className="flex items-center gap-2 cursor-pointer text-[#202d28] font-semibold text-[13px]">
-            <span>Administrator ⌄</span>
-          </div>
+          <Link href="/account" className="flex items-center gap-2 text-[#202d28] font-semibold text-[13px] hover:text-[#f35c2b]">
+            <span>{roleLabel}</span>
+          </Link>
         </div>
       </header>
 
@@ -80,16 +87,18 @@ export default function AdminLayout({ activePage, children }) {
               >
                 Taomlar
               </Link>
-              <Link
-                href="/admin/restaurants"
-                className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
-                  activePage === 'restaurants'
-                    ? 'bg-[#fff4e8] text-[#f35c2b]'
-                    : 'text-[#202d28] hover:bg-gray-50'
-                }`}
-              >
-                Restoranlar
-              </Link>
+              {isSuperAdmin && (
+                <Link
+                  href="/admin/restaurants"
+                  className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
+                    activePage === 'restaurants'
+                      ? 'bg-[#fff4e8] text-[#f35c2b]'
+                      : 'text-[#202d28] hover:bg-gray-50'
+                  }`}
+                >
+                  Restoranlar
+                </Link>
+              )}
               <Link
                 href="/admin/couriers"
                 className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
