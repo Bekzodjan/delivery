@@ -37,13 +37,18 @@ export default function AdminRestaurantsPage() {
   const [formImage, setFormImage] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const [formIsActive, setFormIsActive] = useState(true);
-  const [formInitialOwnerId, setFormInitialOwnerId] = useState('');
+  const [formOwnerEmail, setFormOwnerEmail] = useState('');
+  const [verifiedCreateOwner, setVerifiedCreateOwner] = useState(null);
+  const [checkingCreateOwner, setCheckingCreateOwner] = useState(false);
+  const [createOwnerCheckError, setCreateOwnerCheckError] = useState('');
   const [formError, setFormError] = useState('');
   const [formLoading, setFormLoading] = useState(false);
 
   // Assign Owner Modal State
   const [assignModalRestaurant, setAssignModalRestaurant] = useState(null);
-  const [selectedOwnerId, setSelectedOwnerId] = useState('');
+  const [assignOwnerEmail, setAssignOwnerEmail] = useState('');
+  const [verifiedAssignOwner, setVerifiedAssignOwner] = useState(null);
+  const [checkingAssignOwner, setCheckingAssignOwner] = useState(false);
   const [assignError, setAssignError] = useState('');
   const [assignSuccess, setAssignSuccess] = useState('');
   const [assignLoading, setAssignLoading] = useState(false);
@@ -91,7 +96,9 @@ export default function AdminRestaurantsPage() {
     setFormMinOrder('30000');
     setFormImage('');
     setFormIsActive(true);
-    setFormInitialOwnerId('');
+    setFormOwnerEmail('');
+    setVerifiedCreateOwner(null);
+    setCreateOwnerCheckError('');
     setFormError('');
     setShowFormModal(true);
   };
@@ -109,16 +116,54 @@ export default function AdminRestaurantsPage() {
     setFormMinOrder(String(rest.minOrder ?? 30000));
     setFormImage(rest.image || '');
     setFormIsActive(Boolean(rest.isActive));
-    setFormInitialOwnerId('');
+    setFormOwnerEmail('');
+    setVerifiedCreateOwner(null);
+    setCreateOwnerCheckError('');
     setFormError('');
     setShowFormModal(true);
   };
 
   const openAssignOwnerModal = (rest) => {
     setAssignModalRestaurant(rest);
-    setSelectedOwnerId('');
+    setAssignOwnerEmail('');
+    setVerifiedAssignOwner(null);
     setAssignError('');
     setAssignSuccess('');
+  };
+
+  const handleVerifyOwnerEmail = async (emailVal, mode) => {
+    const clean = (emailVal || '').trim().toLowerCase();
+    if (!clean) return;
+
+    if (mode === 'create') {
+      setCheckingCreateOwner(true);
+      setCreateOwnerCheckError('');
+      setVerifiedCreateOwner(null);
+    } else {
+      setCheckingAssignOwner(true);
+      setAssignError('');
+      setVerifiedAssignOwner(null);
+    }
+
+    try {
+      const res = await fetch(`/api/admin/restaurants?checkOwnerEmail=${encodeURIComponent(clean)}`);
+      const data = await res.json();
+      if (data.found && data.user) {
+        if (mode === 'create') setVerifiedCreateOwner(data.user);
+        else setVerifiedAssignOwner(data.user);
+      } else {
+        const msg = data.error || 'Bu email bilan foydalanuvchi topilmadi.';
+        if (mode === 'create') setCreateOwnerCheckError(msg);
+        else setAssignError(msg);
+      }
+    } catch {
+      const msg = 'Emailni tekshirishda xatolik yuz berdi.';
+      if (mode === 'create') setCreateOwnerCheckError(msg);
+      else setAssignError(msg);
+    } finally {
+      if (mode === 'create') setCheckingCreateOwner(false);
+      else setCheckingAssignOwner(false);
+    }
   };
 
   const handleRestaurantImageUpload = async (e) => {
@@ -181,9 +226,10 @@ export default function AdminRestaurantsPage() {
           body: JSON.stringify({ id: editingRestaurant.id, ...payload }),
         });
       } else {
-        if (formInitialOwnerId) {
-          payload.ownerUserId = formInitialOwnerId;
+        if (!formOwnerEmail.trim()) {
+          throw new Error('Restoran egasining email manzilini kiritish majburiy.');
         }
+        payload.ownerEmail = formOwnerEmail.trim().toLowerCase();
         res = await fetch('/api/admin/restaurants', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -219,7 +265,7 @@ export default function AdminRestaurantsPage() {
         body: JSON.stringify({
           action: 'assign_owner',
           restaurantId: assignModalRestaurant.id,
-          ownerUserId: selectedOwnerId,
+          ownerEmail: assignOwnerEmail.trim().toLowerCase(),
         }),
       });
 
@@ -570,20 +616,38 @@ export default function AdminRestaurantsPage() {
               {!editingRestaurant && (
                 <div>
                   <label className="block text-[#65746b] font-medium text-[12px] mb-1">
-                    Restoran egasi (ixtiyoriy, ro‘yxatdan o‘tgan foydalanuvchi)
+                    Restoran egasining elektron pochtasi (majburiy) *
                   </label>
-                  <select
-                    value={formInitialOwnerId}
-                    onChange={(e) => setFormInitialOwnerId(e.target.value)}
-                    className="w-full h-[44px] px-2 border border-[#e9ede9] rounded-[8px] text-[13px] bg-white outline-none"
-                  >
-                    <option value="">Keyinroq biriktirish</option>
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {formatUserLabel(u)}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      required
+                      placeholder="owner@example.com"
+                      value={formOwnerEmail}
+                      onChange={(e) => {
+                        setFormOwnerEmail(e.target.value);
+                        setVerifiedCreateOwner(null);
+                        setCreateOwnerCheckError('');
+                      }}
+                      className="flex-1 h-[44px] px-3 border border-[#e9ede9] rounded-[8px] text-[13px] outline-none focus:border-[#f35c2b]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyOwnerEmail(formOwnerEmail, 'create')}
+                      disabled={checkingCreateOwner || !formOwnerEmail.trim()}
+                      className="px-4 h-[44px] bg-[#f7f8f5] hover:bg-[#ebf4ec] border border-[#e9ede9] rounded-[8px] text-[12px] font-semibold text-[#237b52] transition-colors disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {checkingCreateOwner ? 'Tekshirilmoqda...' : 'Tasdiqlash'}
+                    </button>
+                  </div>
+                  {verifiedCreateOwner && (
+                    <p className="text-[12px] text-[#237b52] font-medium mt-1.5">
+                      ✓ Tasdiqlandi: {verifiedCreateOwner.fullName} ({verifiedCreateOwner.email})
+                    </p>
+                  )}
+                  {createOwnerCheckError && (
+                    <p className="text-[12px] text-red-600 mt-1.5">{createOwnerCheckError}</p>
+                  )}
                 </div>
               )}
 
@@ -670,21 +734,35 @@ export default function AdminRestaurantsPage() {
             <form onSubmit={handleAssignOwner} className="space-y-4">
               <div>
                 <label className="block text-[#65746b] font-medium text-[12px] mb-1">
-                  Foydalanuvchini tanlang *
+                  Foydalanuvchi elektron pochtasi (email) *
                 </label>
-                <select
-                  required
-                  value={selectedOwnerId}
-                  onChange={(e) => setSelectedOwnerId(e.target.value)}
-                  className="w-full h-[44px] px-2 border border-[#e9ede9] rounded-[8px] text-[13px] bg-white outline-none focus:border-[#f35c2b]"
-                >
-                  <option value="">Foydalanuvchini tanlang...</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {formatUserLabel(u)}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    required
+                    placeholder="owner@example.com"
+                    value={assignOwnerEmail}
+                    onChange={(e) => {
+                      setAssignOwnerEmail(e.target.value);
+                      setVerifiedAssignOwner(null);
+                      setAssignError('');
+                    }}
+                    className="flex-1 h-[44px] px-3 border border-[#e9ede9] rounded-[8px] text-[13px] outline-none focus:border-[#f35c2b]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleVerifyOwnerEmail(assignOwnerEmail, 'assign')}
+                    disabled={checkingAssignOwner || !assignOwnerEmail.trim()}
+                    className="px-4 h-[44px] bg-[#f7f8f5] hover:bg-[#ebf4ec] border border-[#e9ede9] rounded-[8px] text-[12px] font-semibold text-[#237b52] transition-colors disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {checkingAssignOwner ? 'Tekshirilmoqda...' : 'Tasdiqlash'}
+                  </button>
+                </div>
+                {verifiedAssignOwner && (
+                  <p className="text-[12px] text-[#237b52] font-medium mt-1.5">
+                    ✓ Tasdiqlandi: {verifiedAssignOwner.fullName} ({verifiedAssignOwner.email})
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-[#e9ede9]">
@@ -697,7 +775,7 @@ export default function AdminRestaurantsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={assignLoading || !selectedOwnerId}
+                  disabled={assignLoading || !assignOwnerEmail.trim()}
                   className="px-5 py-2 bg-[#f35c2b] hover:bg-[#e04f20] text-white rounded-[8px] text-[13px] font-semibold transition-colors disabled:opacity-60"
                 >
                   {assignLoading ? 'Biriktirilmoqda...' : 'Biriktirish'}

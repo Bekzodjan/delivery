@@ -166,7 +166,49 @@ async function resolveOwnerUser(tx, { ownerUserId, ownerIdentifier }) {
 
 async function handler(req, res) {
   if (req.method === 'GET') {
-    const { search } = req.query;
+    const { search, checkOwnerEmail } = req.query;
+
+    // Live email verification endpoint for restaurant owner assignment
+    if (checkOwnerEmail !== undefined) {
+      const cleanEmail = String(checkOwnerEmail || '').trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ found: false, error: 'To‘g‘ri email manzilini kiriting.' });
+      }
+      try {
+        const user = await prisma.user.findUnique({
+          where: { email: cleanEmail },
+          select: {
+            id: true,
+            email: true,
+            phone: true,
+            isActive: true,
+            customerProfiles: {
+              take: 1,
+              orderBy: { isDefault: 'desc' },
+              select: { fullName: true },
+            },
+          },
+        });
+        if (!user || !user.isActive) {
+          return res.status(200).json({
+            found: false,
+            error: 'Bu email bilan faol foydalanuvchi topilmadi. Avval ro‘yxatdan o‘tishi kerak.',
+          });
+        }
+        return res.status(200).json({
+          found: true,
+          user: {
+            id: user.id,
+            email: user.email,
+            phone: user.phone,
+            fullName: user.customerProfiles?.[0]?.fullName || user.email,
+          },
+        });
+      } catch (err) {
+        console.error('[API /api/admin/restaurants checkOwnerEmail] Error:', err.message);
+        return res.status(500).json({ found: false, error: 'Emailni tekshirishda xatolik yuz berdi.' });
+      }
+    }
 
     const where = { isDeleted: false };
     if (search && typeof search === 'string' && search.trim()) {
@@ -257,7 +299,19 @@ async function handler(req, res) {
       return res.status(400).json({ error: errors[0], errors });
     }
 
-    const hasOwnerInput = Boolean(body.ownerUserId || (body.ownerIdentifier && body.ownerIdentifier.trim()));
+    // Owner email (or ownerUserId/ownerIdentifier) is REQUIRED when creating a restaurant
+    const rawOwnerEmail = typeof body.ownerEmail === 'string' ? body.ownerEmail.trim().toLowerCase() : '';
+    const ownerIdentifier = rawOwnerEmail || (typeof body.ownerIdentifier === 'string' ? body.ownerIdentifier.trim() : '');
+    const ownerUserId = body.ownerUserId || null;
+
+    if (!ownerUserId && !ownerIdentifier) {
+      return res.status(400).json({
+        error: 'Restoran egasining elektron pochtasini (email) kiritish majburiy.',
+      });
+    }
+    if (rawOwnerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawOwnerEmail)) {
+      return res.status(400).json({ error: 'Restoran egasi uchun to‘g‘ri email manzilini kiriting.' });
+    }
 
     try {
       const result = await prisma.$transaction(
@@ -272,34 +326,28 @@ async function handler(req, res) {
             throw err;
           }
 
-          let ownerUser = null;
-          if (hasOwnerInput) {
-            ownerUser = await resolveOwnerUser(tx, {
-              ownerUserId: body.ownerUserId,
-              ownerIdentifier: body.ownerIdentifier,
-            });
-            if (!ownerUser || !ownerUser.isActive) {
-              const err = new Error('Tanlangan foydalanuvchi topilmadi yoki faol emas.');
-              err.statusCode = 404;
-              throw err;
-            }
+          const ownerUser = await resolveOwnerUser(tx, {
+            ownerUserId,
+            ownerIdentifier,
+          });
+          if (!ownerUser || !ownerUser.isActive) {
+            const err = new Error('Kiritilgan email bilan faol foydalanuvchi topilmadi. Avval tizimda ro‘yxatdan o‘tishi kerak.');
+            err.statusCode = 404;
+            throw err;
           }
 
           const restaurant = await tx.restaurant.create({
             data,
           });
 
-          let ownerMembership = null;
-          if (ownerUser) {
-            ownerMembership = await tx.restaurantMembership.create({
-              data: {
-                userId: ownerUser.id,
-                restaurantId: restaurant.id,
-                role: 'OWNER',
-                isActive: true,
-              },
-            });
-          }
+          const ownerMembership = await tx.restaurantMembership.create({
+            data: {
+              userId: ownerUser.id,
+              restaurantId: restaurant.id,
+              role: 'OWNER',
+              isActive: true,
+            },
+          });
 
           return { restaurant, ownerMembership };
         },
@@ -330,13 +378,13 @@ async function handler(req, res) {
     if (body.action === 'assign_owner') {
       const restaurantId = body.restaurantId || body.id;
       const ownerUserId = body.ownerUserId || body.userId;
-      const ownerIdentifier = body.ownerIdentifier;
+      const ownerIdentifier = body.ownerEmail || body.ownerIdentifier;
 
       if (!restaurantId) {
         return res.status(400).json({ error: 'Restoran ID kiritilishi shart.' });
       }
       if (!ownerUserId && (!ownerIdentifier || !String(ownerIdentifier).trim())) {
-        return res.status(400).json({ error: 'Ega sifatida biriktiriladigan foydalanuvchini tanlang.' });
+        return res.status(400).json({ error: 'Ega sifatida biriktiriladigan foydalanuvchi emailini kiriting.' });
       }
 
       try {

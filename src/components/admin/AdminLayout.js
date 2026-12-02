@@ -90,18 +90,56 @@ export default function AdminLayout({ activePage, children }) {
               >
                 Restoranlar
               </Link>
-              <div className="flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-medium text-[#202d28] hover:bg-gray-50 cursor-pointer">
+              <Link
+                href="/admin/couriers"
+                className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
+                  activePage === 'couriers'
+                    ? 'bg-[#fff4e8] text-[#f35c2b]'
+                    : 'text-[#202d28] hover:bg-gray-50'
+                }`}
+              >
+                Kuryerlar
+              </Link>
+              <Link
+                href="/admin/customers"
+                className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
+                  activePage === 'customers'
+                    ? 'bg-[#fff4e8] text-[#f35c2b]'
+                    : 'text-[#202d28] hover:bg-gray-50'
+                }`}
+              >
                 Mijozlar
-              </div>
-              <div className="flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-medium text-[#202d28] hover:bg-gray-50 cursor-pointer">
+              </Link>
+              <Link
+                href="/admin/promos"
+                className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
+                  activePage === 'promos'
+                    ? 'bg-[#fff4e8] text-[#f35c2b]'
+                    : 'text-[#202d28] hover:bg-gray-50'
+                }`}
+              >
                 Aksiyalar
-              </div>
-              <div className="flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-medium text-[#202d28] hover:bg-gray-50 cursor-pointer">
+              </Link>
+              <Link
+                href="/admin/reports"
+                className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
+                  activePage === 'reports'
+                    ? 'bg-[#fff4e8] text-[#f35c2b]'
+                    : 'text-[#202d28] hover:bg-gray-50'
+                }`}
+              >
                 Hisobotlar
-              </div>
-              <div className="flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-medium text-[#202d28] hover:bg-gray-50 cursor-pointer">
+              </Link>
+              <Link
+                href="/admin/settings"
+                className={`flex items-center px-4 h-[46px] rounded-[10px] text-[14px] font-semibold transition-colors ${
+                  activePage === 'settings'
+                    ? 'bg-[#fff4e8] text-[#f35c2b]'
+                    : 'text-[#202d28] hover:bg-gray-50'
+                }`}
+              >
                 Sozlamalar
-              </div>
+              </Link>
             </nav>
           </div>
 

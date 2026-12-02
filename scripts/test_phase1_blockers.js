@@ -271,6 +271,7 @@ async function testSuperAdminRestaurants() {
       phone: '+998 71 200 99 88',
       deliveryFee: 12000,
       deliveryTime: '20–30 daq',
+      ownerEmail: ordinaryUser.email,
     };
 
     // A. Unauthenticated blocked on GET, POST, PATCH (401)
